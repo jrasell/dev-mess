@@ -1,5 +1,6 @@
 - hosts: tfe
   vars:
+    artifact_dir: "{{ playbook_dir }}"
 
     # I use SSLIP locally to provide local DNS resolution for the TFE hostname,
     # so this will likely need to change depending on your local DNS setup.
@@ -47,6 +48,7 @@
         - "{{ ansible_user_id }}"
 
     - role: tls
+      tls_path: "{{ artifact_dir }}/.tls"
       tls_mkcert_generate:
         - agent-name: "{{ inventory_hostname }}"
           ip: "{{ ansible_facts['default_ipv4']['address'] }}"
@@ -54,6 +56,17 @@
 
     - role: tfe
       tfe_compose_template: "templates/compose.yaml.j2"
-      tfe_tls_ca_cert: "{{ playbook_dir }}/.tls/ca.pem"
-      tfe_tls_cert: "{{ playbook_dir }}/.tls/{{ inventory_hostname }}.pem"
-      tfe_tls_cert_key: "{{ playbook_dir }}/.tls/{{ inventory_hostname }}-key.pem"
+      tfe_tls_ca_cert: "{{ artifact_dir }}/.tls/ca.pem"
+      tfe_tls_cert: "{{ artifact_dir }}/.tls/{{ inventory_hostname }}.pem"
+      tfe_tls_cert_key: "{{ artifact_dir }}/.tls/{{ inventory_hostname }}-key.pem"
+      tfe_systemd_requires:
+        - "docker.service"
+        - "postgresql.service"
+        - "redis-server.service"
+        - "rustfs.service"
+      tfe_systemd_after:
+        - "docker.service"
+        - "network.target"
+        - "postgresql.service"
+        - "redis-server.service"
+        - "rustfs.service"
