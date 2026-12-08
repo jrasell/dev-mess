@@ -1,0 +1,85 @@
+---
+name: terraform-enterprise
+services:
+  tfe:
+    image: "images.releases.hashicorp.com/hashicorp/terraform-enterprise:{{ tfe_version }}"
+    restart: unless-stopped
+    extra_hosts:
+      - "{{ tfe_hostname }}:{{ effective_tfe_hostname_ip }}"
+{% for entry in docker_extra_hosts %}
+      - "{{ entry }}"
+{% endfor %}
+    environment:
+      TFE_ADMIN_CONSOLE_ACCESS_MODE: "both"
+      TFE_LICENSE: "{{ tfe_license | replace('$', '$$') }}"
+      TFE_HOSTNAME: "{{ tfe_hostname }}"
+      TFE_ENCRYPTION_PASSWORD: "{{ tfe_encryption_password | replace('$', '$$') }}"
+      TFE_OPERATIONAL_MODE: "active-active"
+      TFE_DISK_CACHE_VOLUME_NAME: "terraform-enterprise_terraform-enterprise-cache"
+      TFE_TLS_CERT_FILE: "/etc/ssl/private/terraform-enterprise/cert.pem"
+      TFE_TLS_KEY_FILE: "/etc/ssl/private/terraform-enterprise/key.pem"
+      TFE_TLS_CA_BUNDLE_FILE: "/etc/ssl/private/terraform-enterprise/bundle.pem"
+      TFE_IACT_SUBNETS: "0.0.0.0/0"
+      TFE_IACT_TIME_LIMIT: "60"
+      TFE_RUN_PIPELINE_DOCKER_EXTRA_HOSTS: "{{ tfe_hostname }}:{{ effective_tfe_hostname_ip }}"
+      TFE_USAGE_REPORTING_OPT_OUT: "true"
+
+      # Database settings.
+      TFE_DATABASE_USER: "{{ postgres_user }}"
+      TFE_DATABASE_PASSWORD: "{{ postgres_password | replace('$', '$$') }}"
+      TFE_DATABASE_HOST: "{{ postgres_host }}"
+      TFE_DATABASE_NAME: "{{ postgres_db }}"
+      TFE_DATABASE_PARAMETERS: "{{ postgres_parameters }}"
+
+      # Object storage settings (S3-compatible, e.g. RustFS).
+      TFE_OBJECT_STORAGE_TYPE: "s3"
+      TFE_OBJECT_STORAGE_S3_ENDPOINT: "{{ rustfs_endpoint }}"
+      TFE_OBJECT_STORAGE_S3_USE_INSTANCE_PROFILE: "false"
+      TFE_OBJECT_STORAGE_S3_ACCESS_KEY_ID: "{{ rustfs_access_key }}"
+      TFE_OBJECT_STORAGE_S3_SECRET_ACCESS_KEY: "{{ rustfs_secret_key | replace('$', '$$') }}"
+      TFE_OBJECT_STORAGE_S3_REGION: "{{ rustfs_region }}"
+      TFE_OBJECT_STORAGE_S3_BUCKET: "{{ rustfs_bucket }}"
+
+      # Redis settings.
+      TFE_REDIS_HOST: "{{ redis_host }}"
+      TFE_REDIS_USE_TLS: "{{ redis_use_tls | lower }}"
+      TFE_REDIS_USE_AUTH: "{{ redis_use_auth | lower }}"
+{% if redis_use_auth | bool and redis_password | length > 0 %}
+      TFE_REDIS_PASSWORD: "{{ redis_password | replace('$', '$$') }}"
+{% endif %}
+{% if vault_use_external | bool %}
+
+      # External Vault settings.
+      TFE_VAULT_USE_EXTERNAL: "true"
+      TFE_VAULT_ADDRESS: "{{ vault_address }}"
+      TFE_VAULT_ROLE_ID: "{{ vault_role_id }}"
+      TFE_VAULT_SECRET_ID: "{{ vault_secret_id | replace('$', '$$') }}"
+      TFE_VAULT_PATH: "{{ vault_path }}"
+      TFE_VAULT_TOKEN_RENEW: "{{ vault_token_renew }}"
+{% if vault_namespace | length > 0 %}
+      TFE_VAULT_NAMESPACE: "{{ vault_namespace }}"
+{% endif %}
+{% endif %}
+    cap_add:
+      - IPC_LOCK
+    read_only: true
+    tmpfs:
+      - /tmp:mode=01777
+      - /run
+      - /var/log/terraform-enterprise
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /run/docker.sock
+      - type: bind
+        source: ./certs
+        target: /etc/ssl/private/terraform-enterprise
+      - type: volume
+        source: terraform-enterprise-cache
+        target: /var/cache/tfe-task-worker/terraform
+
+volumes:
+  terraform-enterprise-cache:

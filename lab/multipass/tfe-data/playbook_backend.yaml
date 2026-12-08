@@ -1,0 +1,89 @@
+---
+- hosts: tfe_data
+  vars_files:
+    - "../../shared/ansible/versions.yaml"
+
+  vars:
+    artifact_dir: "{{ playbook_dir }}"
+
+    enable_postgres: true
+    enable_redis: true
+    enable_rustfs: true
+    enable_vault: true
+
+    postgres_user: "postgres"
+    postgres_password: "postgres"
+    postgres_db: "postgres"
+
+    rustfs_region: "mse1"
+    rustfs_bucket: "tfe"
+    rustfs_access_key: "rustfsadmin"
+    rustfs_secret_key: "rustfsadmin"
+
+    vault_tls_extra_sans: ""
+
+  roles:
+    - role: common
+      common_hostname: "{{ inventory_hostname }}"
+      common_apt_packages:
+        - "build-essential"
+        - "git"
+        - "jq"
+        - "make"
+        - "net-tools"
+        - "unzip"
+
+  tasks:
+    - name: "configure_postgres"
+      ansible.builtin.include_role:
+        name: postgres
+      vars:
+        postgres_listen_addresses: "*"
+        postgres_hba_entries:
+          - "host all all 0.0.0.0/0 scram-sha-256"
+      when: enable_postgres | bool
+
+    - name: "configure_redis"
+      ansible.builtin.include_role:
+        name: redis
+      vars:
+        redis_config_template: "templates/redis.conf.j2"
+      when: enable_redis | bool
+
+    - name: "configure_rustfs"
+      ansible.builtin.include_role:
+        name: rustfs
+      vars:
+        rustfs_version_checksum: "sha256:082834d38167f2fa581e98d14a7126e3e203153e38ae5882eca8d02a4207d12f"
+        rustfs_cli_version_checksum: "sha256:a02091205fe4d9fbf0d16a0dac3d46ad7fac7d5266024b5b17e76327a4e88aa8"
+        rustfs_env_file_template: "templates/rustfs.env.j2"
+        rustfs_buckets:
+          - "{{ rustfs_bucket }}"
+      when: enable_rustfs | bool
+
+    - name: "configure_vault"
+      when: enable_vault | bool
+      block:
+        - name: "generate_vault_tls"
+          ansible.builtin.include_role:
+            name: tls
+          vars:
+            tls_path: "{{ artifact_dir }}/.tls"
+            tls_mkcert_generate:
+              - agent-name: "vault-{{ inventory_hostname }}"
+                ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+                dns: "{{ vault_tls_extra_sans }}"
+
+        - name: "configure_vault_service"
+          ansible.builtin.include_role:
+            name: vault
+          vars:
+            vault_binary_version: "{{ default_vault_version }}"
+            vault_binary_checksum: "{{ default_vault_linux_arm64_checksum }}"
+            vault_config_dir: "/etc/vault.d"
+            vault_data_dir: "/opt/vault/data"
+            vault_config_template: "templates/vault.hcl.j2"
+            vault_tls_enabled: true
+            vault_tls_ca_cert: "{{ artifact_dir }}/.tls/ca.pem"
+            vault_tls_cert: "{{ artifact_dir }}/.tls/vault-{{ inventory_hostname }}.pem"
+            vault_tls_cert_key: "{{ artifact_dir }}/.tls/vault-{{ inventory_hostname }}-key.pem"

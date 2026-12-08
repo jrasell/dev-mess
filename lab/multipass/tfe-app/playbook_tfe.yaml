@@ -1,0 +1,62 @@
+---
+- hosts: tfe_app
+  vars:
+    artifact_dir: "{{ playbook_dir }}"
+
+    tfe_hostname: "{{ ansible_facts['default_ipv4']['address'] | replace('.', '-') }}.jrasell.test"
+    tfe_hostname_ip: ""
+    tfe_encryption_password: "lab-encryption-password"
+
+    postgres_user: "postgres"
+    postgres_password: "postgres"
+    postgres_db: "postgres"
+    postgres_parameters: "sslmode=disable"
+
+    redis_use_tls: false
+    redis_use_auth: false
+    redis_password: ""
+
+    rustfs_region: "mse1"
+    rustfs_bucket: "tfe"
+    rustfs_access_key: "rustfsadmin"
+    rustfs_secret_key: "rustfsadmin"
+
+    vault_use_external: false
+    vault_address: ""
+    vault_role_id: ""
+    vault_secret_id: ""
+    vault_path: "auth/approle"
+    vault_namespace: ""
+    vault_token_renew: 3600
+
+    docker_extra_hosts: []
+
+  pre_tasks:
+    - name: "set_effective_tfe_hostname_ip"
+      ansible.builtin.set_fact:
+        effective_tfe_hostname_ip: "{{ tfe_hostname_ip if (tfe_hostname_ip | length > 0) else ansible_facts['default_ipv4']['address'] }}"
+
+  roles:
+    - role: common
+      common_hostname: "{{ inventory_hostname }}"
+      common_apt_packages:
+        - "jq"
+        - "net-tools"
+
+    - role: "geerlingguy.docker"
+      become: true
+      docker_users:
+        - "{{ ansible_user_id }}"
+
+    - role: tls
+      tls_path: "{{ artifact_dir }}/.tls"
+      tls_mkcert_generate:
+        - agent-name: "{{ inventory_hostname }}"
+          ip: "{{ ansible_facts['default_ipv4']['address'] }}"
+          dns: "{{ tfe_hostname }}"
+
+    - role: tfe
+      tfe_compose_template: "templates/compose.yaml.j2"
+      tfe_tls_ca_cert: "{{ artifact_dir }}/.tls/ca.pem"
+      tfe_tls_cert: "{{ artifact_dir }}/.tls/{{ inventory_hostname }}.pem"
+      tfe_tls_cert_key: "{{ artifact_dir }}/.tls/{{ inventory_hostname }}-key.pem"
